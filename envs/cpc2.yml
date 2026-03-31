@@ -1,0 +1,6 @@
+name: cpc2
+channels:
+  - bioconda
+  - conda-forge
+dependencies:
+  - cpc2=1.0.1

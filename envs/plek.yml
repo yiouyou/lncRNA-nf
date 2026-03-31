@@ -1,0 +1,6 @@
+name: plek
+channels:
+  - bioconda
+  - conda-forge
+dependencies:
+  - plek=1.2

@@ -1,0 +1,8 @@
+name: voting
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - pandas=2.1
+  - matplotlib=3.8
+  - upsetplot=0.9

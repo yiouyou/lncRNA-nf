@@ -1,0 +1,13 @@
+name: r_analysis
+channels:
+  - bioconda
+  - conda-forge
+dependencies:
+  - r-base=4.3
+  - bioconductor-deseq2=1.42.0
+  - bioconductor-tximport=1.30.0
+  - bioconductor-genomicfeatures
+  - bioconductor-rtracklayer
+  - r-ggplot2=3.4
+  - r-pheatmap=1.0.12
+  - r-optparse

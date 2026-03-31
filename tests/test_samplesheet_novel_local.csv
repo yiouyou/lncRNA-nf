@@ -1,0 +1,4 @@
+sample,fastq_1,fastq_2,condition,replicate
+WT_REP1,tests/data/fastq/SRR6357070_1.fastq.gz,tests/data/fastq/SRR6357070_2.fastq.gz,control,1
+WT_REP2,tests/data/fastq/SRR6357072_1.fastq.gz,tests/data/fastq/SRR6357072_2.fastq.gz,control,2
+RAP1_IAA_30M_REP1,tests/data/fastq/SRR6357076_1.fastq.gz,tests/data/fastq/SRR6357076_2.fastq.gz,treatment,1

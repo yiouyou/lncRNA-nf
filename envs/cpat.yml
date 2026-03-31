@@ -1,0 +1,6 @@
+name: cpat
+channels:
+  - bioconda
+  - conda-forge
+dependencies:
+  - cpat=3.0.5

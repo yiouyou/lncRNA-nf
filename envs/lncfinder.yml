@@ -1,0 +1,8 @@
+name: lncfinder
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - r-base=4.3
+  - r-lncfinder=1.1.5
+  - bioconductor-biostrings

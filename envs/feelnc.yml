@@ -1,0 +1,6 @@
+name: feelnc
+channels:
+  - bioconda
+  - conda-forge
+dependencies:
+  - feelnc=0.2.1
