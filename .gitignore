@@ -1,0 +1,21 @@
+# Nextflow
+work/
+.nextflow/
+.nextflow.log*
+nxf-tmp.*
+trace-*
+timeline-*
+report-*
+
+# Test outputs
+test_results_*/
+tests/data/
+
+# Conda environments (large, machine-specific)
+work/conda/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

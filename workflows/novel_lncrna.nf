@@ -14,7 +14,7 @@ include { ASSEMBLY_STRINGTIE       } from '../subworkflows/local/assembly_string
 include { CODING_POTENTIAL         } from '../subworkflows/local/coding_potential'
 include { LNCRNA_FILTER_CLASSIFY   } from '../subworkflows/local/lncrna_filter_classify'
 include { DIFFERENTIAL_EXPR        } from '../subworkflows/local/differential_expr'
-// include { MULTIQC               } from '../modules/nf-core/multiqc/main'
+include { MULTIQC                  } from '../modules/local/multiqc/main'
 
 workflow NOVEL_LNCRNA {
 
@@ -37,13 +37,16 @@ workflow NOVEL_LNCRNA {
     //
     // SUBWORKFLOW: Alignment (STAR or HISAT2)
     //
+    ch_align_logs = Channel.empty()
     if (params.aligner == 'star') {
         ALIGN_STAR(ch_trimmed, ch_genome, ch_gtf)
         ch_bam = ALIGN_STAR.out.bam
+        ch_align_logs = ALIGN_STAR.out.log_final.collect{ it[1] }
         ch_versions = ch_versions.mix(ALIGN_STAR.out.versions)
     } else {
         ALIGN_HISAT2(ch_trimmed, ch_genome, ch_gtf)
         ch_bam = ALIGN_HISAT2.out.bam
+        ch_align_logs = ALIGN_HISAT2.out.summary.collect{ it[1] }
         ch_versions = ch_versions.mix(ALIGN_HISAT2.out.versions)
     }
 
@@ -92,10 +95,26 @@ workflow NOVEL_LNCRNA {
         'novel'
     )
 
+    //
+    // MODULE: MultiQC
+    //
+    ch_multiqc_files = Channel.empty()
+    ch_multiqc_files = ch_multiqc_files
+        .mix(FASTQ_QC_TRIM.out.json.collect{ it[1] })
+        .mix(ch_align_logs)
+        .collect()
+
+    ch_multiqc_config = params.multiqc_config ?
+        Channel.value(file(params.multiqc_config)) :
+        Channel.value(file("${projectDir}/assets/NO_FILE_MULTIQC"))
+
+    MULTIQC(ch_multiqc_files, ch_multiqc_config)
+
     emit:
     lncrna_fasta     = ch_confirmed_fasta
     lncrna_gtf       = LNCRNA_FILTER_CLASSIFY.out.final_gtf
     classification   = LNCRNA_FILTER_CLASSIFY.out.classification
     de_results       = DIFFERENTIAL_EXPR.out.results
+    multiqc_report   = MULTIQC.out.report
     versions         = ch_versions
 }

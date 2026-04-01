@@ -233,36 +233,27 @@ nextflow run main.nf \
 
 ## 五、已知待完善项
 
-### 必须修复 (影响运行)
+### 已修复
 
-1. **容器镜像 placeholder** — `differential_expr.nf` 中 TXIMPORT 和 DESEQ2 使用了
-   `biocontainers/mulled-v2-tximport-deseq2:latest`，这个镜像不存在。
-   需要替换为真实镜像或改用 conda profile。
-
-2. **Salmon index 依赖 gffread** — `quantify_salmon.nf` 中 SALMON_INDEX 进程
-   使用 `gffread` 从 genome + GTF 生成转录组 FASTA，但 Salmon 容器中不含 gffread。
-   解决: 使用 mulled 容器 (salmon + gffread) 或拆分步骤。
-
-3. **bin/ 脚本可执行权限** — Windows 上创建的文件没有 Unix 执行权限。
-   转移后必须: `chmod +x bin/*.py bin/*.R`
+1. ~~**容器镜像 placeholder**~~ — 已替换为真实 biocontainers 镜像。
+2. ~~**Salmon index 依赖 gffread**~~ — conda spec 已改为 `salmon + gffread`。
+3. ~~**bin/ 脚本可执行权限**~~ — `docs/server_setup.md` 中有 `chmod +x` 步骤。
+4. ~~**MultiQC 未接入**~~ — 已实现，收集 fastp/STAR/HISAT2/Salmon 日志生成报告。
+5. ~~**DESeq2 condition 推断**~~ — 已从 samplesheet 的 condition 列读取。
 
 ### 建议优化 (不影响基本运行)
 
-4. **Dockerfiles 未创建** — `containers/` 目录为空，如需自建镜像需补充。
+1. **Dockerfiles 未创建** — `containers/` 目录为空，如需自建镜像需补充。
    当前可通过 `-profile conda` 绕过。
 
-5. **PLEK 输出解析** — `plek/main.nf` 中的输出解析假设了特定格式，
-   实际 PLEK 输出格式可能不同，需要在真实数据上验证后调整。
+2. **编码潜力工具 conda 兼容性** — FEELnc、LncFinder 不在 conda 通道，
+   PLEK 不兼容 Python 3.11+。正式分析建议用 Docker profile。
+   详见 `docs/server_setup.md` 第 4.8 节。
 
-6. **DESeq2 condition 推断** — `run_deseq2.R` 目前通过正则匹配样本名推断 condition，
-   应该改为从 samplesheet 的 condition 列读取。
-
-7. **MultiQC 未接入** — workflows 中 MultiQC 调用被注释掉了，需要补充。
-
-8. **nextflow_schema.json** — 参数校验 schema 未创建，
+3. **nextflow_schema.json** — 参数校验 schema 未创建，
    运行不受影响但缺少参数输入验证。
 
-9. **LncRAnalyzer 模型** — `assets/models/` 目录为空，需要手动从 GitLab 下载。
+4. **LncRAnalyzer 模型** — `assets/models/` 目录为空，需要手动从 GitLab 下载。
 
 ---
 
