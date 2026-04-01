@@ -131,11 +131,15 @@ Nextflow 运行时的网络问题。
 ```bash
 cd ~/lncrna-nf
 
-# 通过 SOCKS5 代理下载（--insecure 绕过 SSL 证书问题）
-bash tests/download_test_data.sh --proxy socks5h://127.0.0.1:1080
+# 方式 A: Python 下载工具（推荐，跨平台）
+python bin/download_references.py --target test --outdir tests/data
 
-# 无代理环境直接下载
-bash tests/download_test_data.sh
+# 通过 SOCKS5 代理下载
+python bin/download_references.py --target test --outdir tests/data \
+    --proxy socks5h://127.0.0.1:1080 --insecure
+
+# 方式 B: Shell 脚本（仅 Linux）
+bash tests/download_test_data.sh --proxy socks5h://127.0.0.1:1080
 ```
 
 下载完成后目录结构：

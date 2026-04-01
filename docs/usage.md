@@ -12,7 +12,8 @@ nextflow run main.nf \
     --gtf /path/to/gencode.v47.annotation.gtf \
     --gencode true \
     --outdir results_known \
-    -profile docker
+    -profile docker \
+    -resume
 ```
 
 ### Track B: Novel lncRNA Discovery (Non-model Organisms)
@@ -27,8 +28,30 @@ nextflow run main.nf \
     --min_vote 3 \
     --pfam_db /path/to/Pfam-A.hmm \
     --outdir results_novel \
-    -profile docker
+    -profile docker \
+    -resume
 ```
+
+## Reference Data Download
+
+使用内置下载工具获取参考数据：
+
+```bash
+# 查看可下载项
+python bin/download_references.py --list
+
+# 下载测试数据
+python bin/download_references.py --target test --outdir tests/data
+
+# 下载人类参考
+python bin/download_references.py --target human --outdir refs
+
+# SOCKS5 代理环境
+python bin/download_references.py --target human --outdir refs \
+    --proxy socks5h://127.0.0.1:1080 --insecure
+```
+
+详见 [download_guide.md](download_guide.md)。
 
 ## Samplesheet Format
 
@@ -44,52 +67,98 @@ treatment_2,/path/to/treat2_R1.fastq.gz,/path/to/treat2_R2.fastq.gz,treatment,2
 
 - `sample`: Unique sample identifier
 - `fastq_1`: Path to R1 FASTQ file (gzipped)
-- `fastq_2`: Path to R2 FASTQ file (optional for single-end)
-- `condition`: Experimental condition (for DESeq2)
+- `fastq_2`: Path to R2 FASTQ file (leave empty for single-end)
+- `condition`: Experimental condition for DESeq2 (e.g. "control", "treatment")
 - `replicate`: Biological replicate number
 
-## Key Parameters
+## Parameters
+
+### Required
+
+| Parameter | Description |
+|-----------|-------------|
+| `--mode` | `known` or `novel` |
+| `--input` | Samplesheet CSV path |
+| `--genome_fasta` | Reference genome FASTA |
+| `--gtf` | Gene annotation GTF (supports .gtf.gz) |
+
+### Shared Options
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `--mode` | required | `known` or `novel` |
-| `--input` | required | Samplesheet CSV |
-| `--genome_fasta` | required | Reference genome FASTA |
-| `--gtf` | required | Gene annotation GTF |
+| `--outdir` | `./results` | Output directory |
 | `--aligner` | `star` | `star` or `hisat2` |
-| `--gencode` | `false` | Set `true` for GENCODE GTF |
-| `--min_vote` | `3` | Min noncoding votes (out of 5) |
-| `--pfam_db` | null | Path to Pfam-A.hmm |
-| `--cpat_model` | null | Species-specific CPAT logit model |
+| `--deseq2_fdr` | `0.05` | FDR threshold for DE significance |
+| `--deseq2_lfc` | `1.0` | Log2 fold-change threshold |
+| `--multiqc_config` | null | Custom MultiQC config YAML |
+
+### Track A Options
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `--gencode` | `false` | Set `true` for GENCODE GTF format |
+| `--biotype_field` | `gene_biotype` | GTF attribute field for biotype |
+| `--lncrna_biotypes` | `lncRNA,lincRNA,...` | Comma-separated biotypes to extract |
+
+### Track B Options
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `--min_transcript_length` | `200` | Min transcript length (bp) for novel candidates |
+| `--min_exon_count` | `2` | Min exon count for novel candidates |
+| `--class_codes` | `u,i,o,x` | GffCompare class codes to retain |
+| `--min_vote` | `3` | Min noncoding votes (out of active tools) |
+| `--pfam_db` | null | Path to Pfam-A.hmm (optional, recommended) |
 | `--cpat_hexamer` | null | Species-specific CPAT hexamer table |
-| `--deseq2_fdr` | `0.05` | FDR threshold |
-| `--deseq2_lfc` | `1.0` | Log2FC threshold |
+| `--cpat_model` | null | Species-specific CPAT logit model |
+| `--lncfinder_model` | null | Species-specific LncFinder model |
+| `--skip_coding_potential` | `false` | Skip all coding potential tools |
+| `--skip_feelnc` | `false` | Skip FEELnc (coding potential + classifier) |
+| `--skip_lncfinder` | `false` | Skip LncFinder |
+
+### Pre-built Indices (skip index building)
+
+| Parameter | Description |
+|-----------|-------------|
+| `--star_index` | Pre-built STAR index directory |
+| `--hisat2_index` | Pre-built HISAT2 index directory |
+| `--salmon_index` | Pre-built Salmon index directory |
+| `--transcript_fasta` | Pre-extracted transcriptome FASTA (skip gffread) |
 
 ## Profiles
 
 | Profile | Description |
 |---------|-------------|
-| `docker` | Run with Docker containers |
-| `singularity` | Run with Singularity |
-| `conda` | Run with Conda environments |
-| `test_known` | Test with minimal human data |
-| `test_novel` | Test with minimal non-model data |
+| `docker` | Docker containers (recommended for production) |
+| `singularity` | Singularity containers (HPC clusters) |
+| `conda` | Conda/Mamba environments |
+| `test_known` | Track A test with remote nf-core data |
+| `test_novel` | Track B test with remote nf-core data |
+| `test_known_local` | Track A test with pre-downloaded local data |
+| `test_novel_local` | Track B test with pre-downloaded local data |
 
-## Pre-built Indices
-
-To save time, provide pre-built indices:
-
-```bash
---star_index /path/to/star_index
---salmon_index /path/to/salmon_index
---hisat2_index /path/to/hisat2_index
-```
+Profiles can be combined: `-profile test_known_local,conda`
 
 ## Species-Specific CPAT Models
 
-For non-model organisms, use LncRAnalyzer's retrained models:
+For non-human organisms, download models and specify paths:
 
 ```bash
---cpat_hexamer assets/models/cpat/Sorghum_Hexamer.tsv
---cpat_model assets/models/cpat/Sorghum_logitModel.RData
+# Download all models
+python bin/download_references.py --target cpat_models --outdir refs
+
+# Use in pipeline (example: sorghum)
+nextflow run main.nf --mode novel \
+    --cpat_hexamer refs/models/cpat/Sorghum_bicolor_hexamer.TSV \
+    --cpat_model refs/models/cpat/Sorghum_bicolor.logit.RData \
+    ...
 ```
+
+Available species: `ls refs/models/cpat/`
+
+## Tips
+
+- Always use `-resume` to avoid rerunning completed steps after a failure
+- Use `--max_memory` and `--max_cpus` to limit resources on shared servers
+- STAR genome indexing needs ~30 GB RAM for human; use `--aligner hisat2` if memory-limited
+- Gzipped GTF files (`.gtf.gz`) are automatically decompressed by the pipeline

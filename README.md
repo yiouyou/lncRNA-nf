@@ -166,6 +166,7 @@ TREAT_REP2,/data/TR_2_R1.fastq.gz,/data/TR_2_R2.fastq.gz,treatment,2
 | [docs/server_setup.md](docs/server_setup.md) | Ubuntu 服务器部署（含代理配置 + 10 个踩坑记录） |
 | [docs/usage.md](docs/usage.md) | 参数说明 + 运行示例 |
 | [docs/output.md](docs/output.md) | 输出目录结构 |
+| [docs/pipeline_explanation.md](docs/pipeline_explanation.md) | **流程每一步详解**（原理 + 为什么这么做） |
 | [docs/download_guide.md](docs/download_guide.md) | 参考数据下载指南 |
 
 ## 引用工具
