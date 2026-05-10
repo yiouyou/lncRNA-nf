@@ -7,29 +7,51 @@ process CPAT {
 
     input:
     path fasta
-    path hexamer     // species-specific hexamer table (optional: null triggers default)
-    path logit_model // species-specific logit model (optional)
+    path hexamer     // species-specific hexamer table; NO_FILE placeholder fails loud
+    path logit_model // species-specific logit model; NO_FILE placeholder fails loud
 
     output:
     path "cpat_output.tsv", emit: results
     path "versions.yml",    emit: versions
 
     script:
-    def hex_arg = hexamer.name.startsWith('NO_FILE') ? "-x /opt/cpat/dat/Human_Hexamer.tsv" : "-x $hexamer"
-    def mod_arg = logit_model.name.startsWith('NO_FILE') ? "-d /opt/cpat/dat/Human_logitModel.RData" : "-d $logit_model"
     """
+    # CPAT requires species-specific hexamer + logit model. The bioconda
+    # package does NOT bundle these; the biocontainers image does NOT bundle
+    # them reliably either. Fail loud and direct the user to download_references.py.
+    if [[ "${hexamer.name}" == NO_FILE* || "${logit_model.name}" == NO_FILE* ]]; then
+        cat >&2 <<'EOF'
+ERROR: CPAT was invoked without species-specific model files.
+
+Choose one of:
+  1. Pass explicit paths:
+       --cpat_hexamer <Hexamer.tsv> --cpat_model <logitModel.RData>
+  2. Pre-download models, then set --cpat_species:
+       python bin/download_references.py --target cpat_models   (or plant_models)
+       nextflow run main.nf ... --cpat_species human  (mouse | fly | zebrafish | plant)
+  3. Skip the entire coding-potential block during testing:
+       --skip_coding_potential true
+
+See docs/RESOURCES.md for details.
+EOF
+        exit 1
+    fi
+
     cpat.py \\
-        -g $fasta \\
-        $hex_arg \\
-        $mod_arg \\
+        -g ${fasta} \\
+        -x ${hexamer} \\
+        -d ${logit_model} \\
         -o cpat_output \\
         2> cpat.log
 
-    # Standardize output
+    # CPAT v3 emits .ORF_prob.best.tsv; older builds emit .ORF_prob.tsv
     if [ -f cpat_output.ORF_prob.best.tsv ]; then
         cp cpat_output.ORF_prob.best.tsv cpat_output.tsv
     elif [ -f cpat_output.ORF_prob.tsv ]; then
         cp cpat_output.ORF_prob.tsv cpat_output.tsv
+    else
+        echo "ERROR: CPAT produced no ORF probability output. See cpat.log." >&2
+        exit 1
     fi
 
     cat <<-END_VERSIONS > versions.yml

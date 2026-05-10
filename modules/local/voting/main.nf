@@ -12,6 +12,7 @@ process VOTING {
     path lncfinder_results
     path plek_results
     path pfam_excluded
+    path cpat_cutoff   // species-specific cutoff file or NO_FILE placeholder
 
     output:
     path "voting_results.tsv",          emit: results
@@ -21,16 +22,18 @@ process VOTING {
     path "versions.yml",                emit: versions
 
     script:
-    def min_vote = params.min_vote ?: 3
+    def min_vote = params.min_vote ?: 2
+    def cutoff_arg = cpat_cutoff.name.startsWith('NO_FILE') ? '' : "--cpat_cutoff ${cpat_cutoff}"
     """
     voting_filter.py \\
-        --cpat $cpat_results \\
-        --cpc2 $cpc2_results \\
-        --feelnc $feelnc_results \\
-        --lncfinder $lncfinder_results \\
-        --plek $plek_results \\
-        --pfam_excluded $pfam_excluded \\
-        --min_vote $min_vote \\
+        --cpat ${cpat_results} \\
+        --cpc2 ${cpc2_results} \\
+        --feelnc ${feelnc_results} \\
+        --lncfinder ${lncfinder_results} \\
+        --plek ${plek_results} \\
+        --pfam_excluded ${pfam_excluded} \\
+        --min_vote ${min_vote} \\
+        ${cutoff_arg} \\
         --output voting_results.tsv \\
         --output_ids confirmed_lncrna_ids.txt \\
         --output_upset upset_plot.pdf \\

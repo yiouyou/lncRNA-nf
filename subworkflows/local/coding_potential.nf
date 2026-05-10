@@ -1,7 +1,7 @@
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     SUBWORKFLOW: Coding Potential Assessment
-    5 tools in parallel → majority voting → Pfam exclusion
+    Up to 4 tools in parallel (LncFinder disabled by default) → voting → Pfam exclusion
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 */
 
@@ -10,8 +10,21 @@ include { CPC2           } from '../../modules/local/cpc2/main'
 include { FEELNC_CODPOT  } from '../../modules/local/feelnc_codpot/main'
 include { LNCFINDER      } from '../../modules/local/lncfinder/main'
 include { PLEK           } from '../../modules/local/plek/main'
+include { PFAM_PREPARE   } from '../../modules/local/pfam_prepare/main'
 include { PFAMSCAN       } from '../../modules/local/pfamscan/main'
 include { VOTING         } from '../../modules/local/voting/main'
+
+// Mapping from --cpat_species to CPAT model filenames produced by
+// bin/download_references.py (target: cpat_models or plant_models).
+// Note CPAT's filename case inconsistency: zebrafish/fly hexamer files are
+// lowercase, the matching logitModel/cutoff use TitleCase. Don't "fix" them.
+def CPAT_SPECIES_FILES = [
+    'human':     [hex: 'Human_Hexamer.tsv',     mod: 'Human_logitModel.RData',     cut: 'Human_cutoff.txt'],
+    'mouse':     [hex: 'Mouse_Hexamer.tsv',     mod: 'Mouse_logitModel.RData',     cut: 'Mouse_cutoff.txt'],
+    'fly':       [hex: 'fly_Hexamer.tsv',       mod: 'Fly_logitModel.RData',       cut: 'fly_cutoff.txt'],
+    'zebrafish': [hex: 'zebrafish_Hexamer.tsv', mod: 'Zebrafish_logitModel.RData', cut: 'zebrafish_cutoff.txt'],
+    'plant':     [hex: 'Plant_Hexamer.tsv',     mod: 'Plant_logitModel.RData',     cut: null],   // no bundled cutoff; falls back to 0.5
+]
 
 workflow CODING_POTENTIAL {
 
@@ -25,13 +38,30 @@ workflow CODING_POTENTIAL {
 
     ch_versions = Channel.empty()
 
-    // Prepare optional model files (use NO_FILE placeholder if not provided)
-    ch_cpat_hexamer = params.cpat_hexamer ?
-        Channel.value(file(params.cpat_hexamer)) :
+    // ── Resolve CPAT model files ──
+    //   Priority: explicit --cpat_hexamer/--cpat_model/--cpat_cutoff
+    //          >  --cpat_species lookup in ${cpat_models_dir}
+    //          >  NO_FILE placeholder (CPAT module will then fail loud)
+    def cpat_models_dir = params.cpat_models_dir ?: "${projectDir}/refs/cpat_models"
+    def species_map = (params.cpat_species && CPAT_SPECIES_FILES.containsKey(params.cpat_species)) ?
+        CPAT_SPECIES_FILES[params.cpat_species] : null
+    if (params.cpat_species && !species_map) {
+        log.warn "Unknown --cpat_species '${params.cpat_species}'. Valid: ${CPAT_SPECIES_FILES.keySet().join(', ')}"
+    }
+
+    def cpat_hex_path = params.cpat_hexamer ?: (species_map ? "${cpat_models_dir}/${species_map.hex}" : null)
+    def cpat_mod_path = params.cpat_model   ?: (species_map ? "${cpat_models_dir}/${species_map.mod}" : null)
+    def cpat_cut_path = params.cpat_cutoff  ?: (species_map?.cut ? "${cpat_models_dir}/${species_map.cut}" : null)
+
+    ch_cpat_hexamer = cpat_hex_path ?
+        Channel.value(file(cpat_hex_path)) :
         Channel.value(file("${projectDir}/assets/NO_FILE_HEXAMER"))
-    ch_cpat_model = params.cpat_model ?
-        Channel.value(file(params.cpat_model)) :
+    ch_cpat_model = cpat_mod_path ?
+        Channel.value(file(cpat_mod_path)) :
         Channel.value(file("${projectDir}/assets/NO_FILE_MODEL"))
+    ch_cpat_cutoff = cpat_cut_path ?
+        Channel.value(file(cpat_cut_path)) :
+        Channel.value(file("${projectDir}/assets/NO_FILE_CPAT_CUTOFF"))
     ch_lncfinder_model = params.lncfinder_model ?
         Channel.value(file(params.lncfinder_model)) :
         Channel.value(file("${projectDir}/assets/NO_FILE_LNCFINDER"))
@@ -66,11 +96,15 @@ workflow CODING_POTENTIAL {
     ch_versions = ch_versions.mix(PLEK.out.versions)
 
     // ── Pfam domain scan (skip if no database provided) ──
+    //   PFAM_PREPARE runs hmmpress to build the .h3{m,i,f,p} index in case the
+    //   user only provides Pfam-A.hmm(.gz) without the pressed index.
 
     if (params.pfam_db) {
         ch_pfam_db = Channel.value(file(params.pfam_db))
-        PFAMSCAN(ch_novel_fasta, ch_pfam_db)
+        PFAM_PREPARE(ch_pfam_db)
+        PFAMSCAN(ch_novel_fasta, PFAM_PREPARE.out.db_dir)
         ch_pfam_excluded = PFAMSCAN.out.excluded_ids
+        ch_versions = ch_versions.mix(PFAM_PREPARE.out.versions)
         ch_versions = ch_versions.mix(PFAMSCAN.out.versions)
     } else {
         CREATE_EMPTY_PFAM()
@@ -85,7 +119,8 @@ workflow CODING_POTENTIAL {
         ch_feelnc_results,
         ch_lncfinder_results,
         PLEK.out.results,
-        ch_pfam_excluded
+        ch_pfam_excluded,
+        ch_cpat_cutoff
     )
     ch_versions = ch_versions.mix(VOTING.out.versions)
 

@@ -7,7 +7,7 @@ Nextflow DSL2 双轨 lncRNA 分析流程。
 | Track | 目标 | 适用 | 核心步骤 |
 |-------|------|------|---------|
 | **A (known)** | 已知 lncRNA 定量 + 差异表达 | 人/小鼠（有 GENCODE 注释） | STAR → Salmon → tximport → DESeq2 |
-| **B (novel)** | 新 lncRNA 发现 + 分类 + 差异表达 | 农业/非模式生物 | STAR/HISAT2 → StringTie → GffCompare → 编码潜力投票(5工具) → FEELnc 分类 → featureCounts → DESeq2 |
+| **B (novel)** | 新 lncRNA 发现 + 分类 + 差异表达 | 农业/非模式生物 | STAR/HISAT2 → StringTie → GffCompare → 编码潜力投票(4工具) → FEELnc 分类 → featureCounts → DESeq2 |
 
 ```
                         ┌─── Track A (known) ─── Salmon ─── DESeq2
@@ -94,7 +94,7 @@ TREAT_REP2,/data/TR_2_R1.fastq.gz,/data/TR_2_R2.fastq.gz,treatment,2
 |------|------|
 | `assembly/stringtie/merged.gtf` | 所有样本合并的转录本注释 |
 | `assembly/gffcompare/gffcmp.annotated.gtf` | 与参考注释的比较结果 |
-| `coding_potential/voting/voting_results.tsv` | 5 工具投票汇总 |
+| `coding_potential/voting/voting_results.tsv` | 编码潜力工具投票汇总 |
 | `coding_potential/voting/upset_plot.pdf` | UpSet 图展示工具一致性 |
 | `classification/feelnc_classification.tsv` | lncRNA 分类（intergenic/genic） |
 | `differential_expression/deseq2_results.tsv` | 新 lncRNA 差异表达 |
@@ -109,17 +109,19 @@ TREAT_REP2,/data/TR_2_R1.fastq.gz,/data/TR_2_R2.fastq.gz,treatment,2
 
 ### 编码潜力投票（Track B）
 
-5 个工具独立判定每个转录本是否为非编码：
+4 个工具独立判定每个转录本是否为非编码（LncFinder 默认禁用，详见 [docs/RESOURCES.md](docs/RESOURCES.md#lncfinder-状态)）：
 
-| 工具 | 方法 | 判定依据 |
-|------|------|---------|
-| CPAT | 逻辑回归 | ORF 大小 + Fickett score + hexamer 偏好 |
-| CPC2 | SVM | 序列特征 |
-| FEELnc | 随机森林 | 多维序列 + 结构特征 |
-| LncFinder | SVM | k-mer + 二级结构 |
-| PLEK | SVM | k-mer 频率 |
+| 工具 | 方法 | 判定依据 | 默认启用 |
+|------|------|---------|--------|
+| CPAT | 逻辑回归 | ORF 大小 + Fickett score + hexamer 偏好 | ✅ |
+| CPC2 | SVM | 序列特征 | ✅ |
+| FEELnc | 随机森林 | 多维序列 + 结构特征 | ✅ |
+| PLEK | SVM | k-mer 频率 | ✅ |
+| LncFinder | SVM | k-mer + 二级结构 | ❌ 上游 R 包源码 bug |
 
-`min_vote` 参数控制最低一致性要求（默认 3/5 = 60%），之后再排除含 Pfam 蛋白结构域的转录本。
+`min_vote` 参数控制最低一致性要求（默认 2/4 = 50%），之后再排除含 Pfam 蛋白结构域的转录本。
+
+**CPAT 物种支持**：官方提供 human/mouse/fly/zebrafish；拟南芥/植物使用 [xuechantian/Plant-LncRNA-pipline](https://github.com/xuechantian/Plant-LncRNA-pipline) 训练的 pan-plant 模型。详见 [docs/RESOURCES.md](docs/RESOURCES.md)。
 
 ## 关键参数
 
@@ -128,15 +130,21 @@ TREAT_REP2,/data/TR_2_R1.fastq.gz,/data/TR_2_R2.fastq.gz,treatment,2
 | `--mode` | (必填) | `known` 或 `novel` |
 | `--aligner` | `star` | `star` 或 `hisat2` |
 | `--gencode` | `false` | GENCODE GTF 设为 `true` |
-| `--min_vote` | `3` | 编码潜力投票阈值 |
+| `--min_vote` | `2` | 编码潜力投票阈值（4 工具中至少 N 个判 noncoding）|
 | `--min_transcript_length` | `200` | 最小转录本长度 (Track B) |
 | `--min_exon_count` | `2` | 最小外显子数 (Track B) |
 | `--deseq2_fdr` | `0.05` | 差异表达 FDR 阈值 |
 | `--deseq2_lfc` | `1.0` | 差异表达 log2FC 阈值 |
 | `--skip_coding_potential` | `false` | 跳过编码潜力评估（仅测试用） |
-| `--pfam_db` | `null` | Pfam-A.hmm 路径（Track B，可选） |
+| `--pfam_db` | `null` | Pfam-A.hmm(.gz) 路径（Track B，可选；索引自动构建）|
+| `--cpat_species` | `null` | `human` / `mouse` / `fly` / `zebrafish` / `plant` |
+| `--cpat_hexamer` | `null` | CPAT 物种 hexamer 表（覆盖 `cpat_species`）|
+| `--cpat_model` | `null` | CPAT 物种 logit model（覆盖 `cpat_species`）|
+| `--cpat_cutoff` | `null` | CPAT 物种 cutoff 文件（缺省回退到 0.5）|
+| `--feelnc_numtx` | `5000,5000` | FEELnc `-n` 训练集上限（避免 >3h 训练）|
+| `--cache_dir` | `${projectDir}/.cache` | conda envs / singularity images 缓存根目录 |
 
-完整参数列表见 [docs/usage.md](docs/usage.md)。
+完整参数列表运行 `nextflow run main.nf --help` 查看，或参考 [docs/usage.md](docs/usage.md)。
 
 ## 运行环境
 
@@ -163,6 +171,7 @@ TREAT_REP2,/data/TR_2_R1.fastq.gz,/data/TR_2_R2.fastq.gz,treatment,2
 | 文档 | 内容 |
 |------|------|
 | [SETUP.md](SETUP.md) | 部署指南 + 参考数据下载 + 已知问题 |
+| [docs/RESOURCES.md](docs/RESOURCES.md) | **数据库与模型下载**（Pfam, CPAT, plant model, 国内镜像）|
 | [docs/server_setup.md](docs/server_setup.md) | Ubuntu 服务器部署（含代理配置 + 10 个踩坑记录） |
 | [docs/usage.md](docs/usage.md) | 参数说明 + 运行示例 |
 | [docs/output.md](docs/output.md) | 输出目录结构 |
@@ -198,7 +207,7 @@ lncrna-nf/
 │   ├── align_hisat2.nf             # HISAT2 比对
 │   ├── assembly_stringtie.nf       # StringTie 装配 + GffCompare
 │   ├── quantify_salmon.nf          # Salmon 定量
-│   ├── coding_potential.nf         # 5 工具编码潜力评估
+│   ├── coding_potential.nf         # 多工具编码潜力评估 + 投票
 │   ├── lncrna_filter_classify.nf   # FEELnc 分类
 │   └── differential_expr.nf        # DESeq2 差异分析
 ├── modules/local/                  # 独立工具模块

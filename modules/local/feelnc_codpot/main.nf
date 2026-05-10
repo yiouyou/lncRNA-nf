@@ -11,31 +11,45 @@ process FEELNC_CODPOT {
     path genome
 
     output:
-    path "feelnc_codpot/*.lncRNA.gtf",  emit: lncrna_gtf
-    path "feelnc_codpot/*.mRNA.gtf",    emit: mrna_gtf
-    path "feelnc_codpot_results.tsv",   emit: results
-    path "versions.yml",                emit: versions
+    path "feelnc_codpot/codpot.lncRNA.gtf",  emit: lncrna_gtf
+    path "feelnc_codpot/codpot.mRNA.gtf",    emit: mrna_gtf
+    path "feelnc_codpot_results.tsv",        emit: results
+    path "feelnc_codpot.log",                emit: log
+    path "versions.yml",                     emit: versions
 
     script:
+    def numtx    = params.feelnc_numtx    ?: '5000,5000'
+    def spethres = params.feelnc_spethres ?: '0.98,0.98'
     """
+    # FEELnc_codpot.pl semantics: -o is filename PREFIX, --outdir is directory.
+    # Without -n (numtx) it trains on the full ref annotation (>3h on plant-scale GTFs).
     FEELnc_codpot.pl \\
-        -i $candidate_gtf \\
-        -a $ref_gtf \\
-        -g $genome \\
-        -o feelnc_codpot \\
+        -i ${candidate_gtf} \\
+        -a ${ref_gtf} \\
+        -g ${genome} \\
         --mode=shuffle \\
+        --numtx=${numtx} \\
+        --proc=${task.cpus} \\
+        --spethres=${spethres} \\
+        --outdir=feelnc_codpot \\
+        --outname=codpot \\
         2> feelnc_codpot.log
 
-    # Extract coding potential scores into standardized TSV
-    if ls feelnc_codpot/*.lncRNA.gtf 1>/dev/null 2>&1; then
-        echo -e "transcript_id\\tfeelnc_label" > feelnc_codpot_results.tsv
-        grep 'transcript_id' feelnc_codpot/*.lncRNA.gtf | \\
-            sed 's/.*transcript_id "\\([^"]*\\)".*/\\1\\tnoncoding/' >> feelnc_codpot_results.tsv
-        grep 'transcript_id' feelnc_codpot/*.mRNA.gtf | \\
-            sed 's/.*transcript_id "\\([^"]*\\)".*/\\1\\tcoding/' >> feelnc_codpot_results.tsv
-    else
-        echo -e "transcript_id\\tfeelnc_label" > feelnc_codpot_results.tsv
+    if [ ! -f feelnc_codpot/codpot.lncRNA.gtf ]; then
+        echo "ERROR: FEELnc_codpot.pl produced no lncRNA GTF. See feelnc_codpot.log." >&2
+        exit 1
     fi
+
+    # Standardized TSV: transcript_id <tab> feelnc_label
+    {
+        printf "transcript_id\\tfeelnc_label\\n"
+        grep -h 'transcript_id' feelnc_codpot/codpot.lncRNA.gtf \\
+            | sed -n 's/.*transcript_id "\\([^"]*\\)".*/\\1\\tnoncoding/p' \\
+            | sort -u
+        grep -h 'transcript_id' feelnc_codpot/codpot.mRNA.gtf \\
+            | sed -n 's/.*transcript_id "\\([^"]*\\)".*/\\1\\tcoding/p' \\
+            | sort -u
+    } > feelnc_codpot_results.tsv
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":

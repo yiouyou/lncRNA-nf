@@ -1,13 +1,19 @@
 #!/usr/bin/env python3
 """
-Merge coding potential results from 5 tools, apply majority voting,
-exclude Pfam-positive transcripts, and generate UpSet plot.
+Merge coding potential results from up to 5 tools (CPAT, CPC2, FEELnc,
+LncFinder, PLEK), apply majority voting, exclude Pfam-positive transcripts,
+and generate UpSet plot.
 
-Voting rule: transcript is classified as lncRNA if ≥ min_vote tools
-call it "noncoding" AND it has no Pfam protein domain hits.
+Disabled tools pass an empty TSV with the right header columns; the merge
+keeps them as NaN and they don't contribute to the vote count. By default
+LncFinder is disabled (4 active tools), so min_vote defaults to 2.
+
+Voting rule: transcript is classified as lncRNA if >= min_vote tools call
+it "noncoding" AND it has no Pfam protein domain hits.
 """
 
 import argparse
+import os
 import sys
 import pandas as pd
 
@@ -58,6 +64,25 @@ def parse_plek(path):
     return df[["transcript_id", "plek_label"]]
 
 
+def _read_cpat_cutoff(path, default=0.5):
+    """CPAT cutoff files are single-line text files holding one float
+    (e.g. Human_cutoff.txt -> '0.364'). Falls back to `default` if path is
+    missing, empty, a NO_FILE placeholder, or unparseable."""
+    if not path:
+        return default
+    try:
+        basename = os.path.basename(path)
+        if basename.startswith("NO_FILE") or not os.path.exists(path):
+            return default
+        with open(path) as f:
+            text = f.read().strip().split()
+        if not text:
+            return default
+        return float(text[0])
+    except (ValueError, OSError):
+        return default
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cpat", required=True)
@@ -66,7 +91,10 @@ def main():
     parser.add_argument("--lncfinder", required=True)
     parser.add_argument("--plek", required=True)
     parser.add_argument("--pfam_excluded", required=True)
-    parser.add_argument("--min_vote", type=int, default=3)
+    parser.add_argument("--cpat_cutoff", default=None,
+                        help="Path to CPAT species cutoff file (one float). "
+                             "Falls back to 0.5 if absent.")
+    parser.add_argument("--min_vote", type=int, default=2)
     parser.add_argument("--output", default="voting_results.tsv")
     parser.add_argument("--output_ids", default="confirmed_lncrna_ids.txt")
     parser.add_argument("--output_upset", default="upset_plot.pdf")
@@ -83,10 +111,11 @@ def main():
     for df in [cpc2, feelnc, lncfinder, plek]:
         merged = merged.merge(df, on="transcript_id", how="outer")
 
-    # Determine noncoding calls per tool
-    # CPAT: lower score = more likely noncoding (default cutoff varies by species)
-    # For now, use 0.5 as generic threshold; species-specific models have built-in cutoffs
-    merged["cpat_noncoding"] = merged["cpat_score"] < 0.5
+    # CPAT: score below the species-specific cutoff -> noncoding.
+    # Cutoff comes from CPAT's bundled `<Species>_cutoff.txt`; falls back to 0.5.
+    cpat_cutoff = _read_cpat_cutoff(args.cpat_cutoff, default=0.5)
+    print(f"CPAT cutoff in use: {cpat_cutoff}", file=sys.stderr)
+    merged["cpat_noncoding"] = merged["cpat_score"] < cpat_cutoff
     merged["cpc2_noncoding"] = merged["cpc2_label"].str.lower() == "noncoding"
     merged["feelnc_noncoding"] = merged["feelnc_label"].str.lower() == "noncoding"
     merged["lncfinder_noncoding"] = merged["lncfinder_label"].str.lower() == "noncoding"
@@ -124,7 +153,9 @@ def main():
     }
     pd.DataFrame(summary_data).to_csv(args.output_summary, sep="\t", index=False)
 
-    # UpSet plot
+    # UpSet plot — best-effort; never fail the pipeline because of plotting.
+    # Failure modes seen in practice: missing matplotlib/upsetplot, all rows
+    # collapsing into a single category, or empty membership lists.
     try:
         import matplotlib
         matplotlib.use("Agg")
@@ -137,30 +168,45 @@ def main():
                      for name in tool_cols if row[name]]
             if tools:
                 memberships.append(tools)
-        if memberships:
+
+        if not memberships:
+            _empty_plot(args.output_upset, msg="No tool agreed on any transcript")
+        else:
             upset_data = from_memberships(memberships)
             fig = plt.figure(figsize=(12, 6))
             UpSet(upset_data, show_counts=True).plot(fig=fig)
             fig.suptitle(f"Coding Potential Voting (min_vote={args.min_vote})")
             fig.savefig(args.output_upset, bbox_inches="tight")
             plt.close()
-        else:
-            _empty_plot(args.output_upset)
-    except ImportError:
-        _empty_plot(args.output_upset)
+    except ImportError as e:
+        print(f"  [WARN] UpSet plot skipped (missing dependency): {e}",
+              file=sys.stderr)
+        _empty_plot(args.output_upset, msg="UpSet plot dependency missing")
+    except Exception as e:
+        # Common: ValueError in upsetplot when only a single non-empty category exists.
+        print(f"  [WARN] UpSet plot failed: {type(e).__name__}: {e}",
+              file=sys.stderr)
+        _empty_plot(args.output_upset,
+                    msg=f"UpSet plot failed: {type(e).__name__}")
 
     print(f"Confirmed lncRNAs: {merged['is_lncrna'].sum()} / {len(merged)}", file=sys.stderr)
 
 
-def _empty_plot(path):
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-    fig, ax = plt.subplots()
-    ax.text(0.5, 0.5, "UpSet plot unavailable", ha="center", va="center")
-    ax.set_axis_off()
-    fig.savefig(path)
-    plt.close()
+def _empty_plot(path, msg="UpSet plot unavailable"):
+    try:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        fig, ax = plt.subplots()
+        ax.text(0.5, 0.5, msg, ha="center", va="center")
+        ax.set_axis_off()
+        fig.savefig(path)
+        plt.close()
+    except Exception:
+        # Last resort: write a 1-byte placeholder so Nextflow's path output
+        # contract is satisfied even when matplotlib itself is unavailable.
+        with open(path, "wb") as f:
+            f.write(b"%PDF-1.0\n%placeholder\n")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,102 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://raw.githubusercontent.com/lncrna-nf/lncrna-nf/main/nextflow_schema.json",
+    "title": "lncrna-nf pipeline parameters",
+    "description": "Dual-track lncRNA analysis: known quantification + novel discovery",
+    "type": "object",
+    "definitions": {
+        "input_output": {
+            "title": "Input / output",
+            "type": "object",
+            "required": ["mode", "input", "genome_fasta", "gtf"],
+            "properties": {
+                "mode":             {"type": "string", "enum": ["known", "novel"], "description": "Pipeline mode."},
+                "input":            {"type": "string", "format": "file-path", "description": "Samplesheet CSV."},
+                "genome_fasta":     {"type": "string", "format": "file-path", "description": "Reference genome FASTA."},
+                "gtf":              {"type": "string", "format": "file-path", "description": "Reference annotation GTF (or .gtf.gz)."},
+                "transcript_fasta": {"type": "string", "format": "file-path", "description": "Transcriptome FASTA for Salmon (Track A)."},
+                "outdir":           {"type": "string", "default": "./results", "description": "Output directory."},
+                "publish_dir_mode": {"type": "string", "enum": ["copy", "symlink", "move", "link", "rellink"], "default": "copy"}
+            }
+        },
+        "alignment": {
+            "title": "Alignment",
+            "type": "object",
+            "properties": {
+                "aligner":      {"type": "string", "enum": ["star", "hisat2"], "default": "star"},
+                "star_index":   {"type": "string", "format": "directory-path"},
+                "hisat2_index": {"type": "string", "format": "directory-path"}
+            }
+        },
+        "track_a": {
+            "title": "Track A — Known lncRNA quantification",
+            "type": "object",
+            "properties": {
+                "salmon_index":    {"type": "string", "format": "directory-path"},
+                "gencode":         {"type": "boolean", "default": false},
+                "biotype_field":   {"type": "string", "default": "gene_biotype"},
+                "lncrna_biotypes": {"type": "string", "default": "lncRNA,lincRNA,antisense,processed_transcript,sense_intronic,sense_overlapping,3prime_overlapping_ncRNA,bidirectional_promoter_lncRNA,macro_lncRNA"}
+            }
+        },
+        "track_b": {
+            "title": "Track B — Novel lncRNA discovery",
+            "type": "object",
+            "properties": {
+                "min_transcript_length": {"type": "integer", "default": 200, "minimum": 50},
+                "min_exon_count":        {"type": "integer", "default": 2,   "minimum": 1},
+                "class_codes":           {"type": "string",  "default": "u,i,o,x"},
+                "min_vote":              {"type": "integer", "default": 2, "description": "Min tools calling 'noncoding'."},
+                "skip_coding_potential": {"type": "boolean", "default": false},
+                "skip_feelnc":           {"type": "boolean", "default": false},
+                "skip_lncfinder":        {"type": "boolean", "default": true,  "description": "LncFinder is disabled by default (upstream R package + source bugs unresolved)."},
+                "cpat_species":          {"type": ["string", "null"], "enum": [null, "human", "mouse", "fly", "zebrafish", "plant"], "default": null},
+                "cpat_models_dir":       {"type": "string", "format": "directory-path", "default": "${projectDir}/refs/cpat_models",
+                                          "description": "Directory holding CPAT model files (when --cpat_species is set)."},
+                "cpat_hexamer":          {"type": "string",  "format": "file-path"},
+                "cpat_model":            {"type": "string",  "format": "file-path"},
+                "cpat_cutoff":           {"type": "string",  "format": "file-path"},
+                "lncfinder_model":       {"type": "string",  "format": "file-path"},
+                "feelnc_numtx":          {"type": "string",  "default": "5000,5000",   "description": "FEELnc -n flag (training set caps)."},
+                "feelnc_spethres":       {"type": "string",  "default": "0.98,0.98",   "description": "FEELnc --spethres."},
+                "pfam_db":               {"type": "string",  "format": "file-path",    "description": "Pfam-A.hmm(.gz). Index built automatically by PFAM_PREPARE."},
+                "pfam_evalue":           {"type": "number",  "default": 1e-5}
+            }
+        },
+        "deseq2": {
+            "title": "Differential expression (DESeq2)",
+            "type": "object",
+            "properties": {
+                "deseq2_fdr": {"type": "number", "default": 0.05, "minimum": 0, "maximum": 1},
+                "deseq2_lfc": {"type": "number", "default": 1.0,  "minimum": 0}
+            }
+        },
+        "reporting": {
+            "title": "Reporting",
+            "type": "object",
+            "properties": {
+                "multiqc_config": {"type": "string", "format": "file-path"}
+            }
+        },
+        "infrastructure": {
+            "title": "Infrastructure",
+            "type": "object",
+            "properties": {
+                "cache_dir":  {"type": "string", "default": "${projectDir}/.cache",
+                               "description": "Root for conda envs, singularity images, and downloaded references."},
+                "max_memory": {"type": "string", "default": "128.GB"},
+                "max_cpus":   {"type": "integer", "default": 16},
+                "max_time":   {"type": "string", "default": "240.h"},
+                "help":       {"type": "boolean", "default": false}
+            }
+        }
+    },
+    "allOf": [
+        {"$ref": "#/definitions/input_output"},
+        {"$ref": "#/definitions/alignment"},
+        {"$ref": "#/definitions/track_a"},
+        {"$ref": "#/definitions/track_b"},
+        {"$ref": "#/definitions/deseq2"},
+        {"$ref": "#/definitions/reporting"},
+        {"$ref": "#/definitions/infrastructure"}
+    ]
+}

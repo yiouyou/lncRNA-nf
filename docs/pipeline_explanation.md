@@ -263,41 +263,43 @@ gffcompare -r reference.gtf -o gffcmp merged.gtf
 
 **同时提取 FASTA 序列**：根据基因组坐标拼接外显子序列，负链做反义互补。
 
-### Step 4B: 编码潜力评估 (5 工具投票)
+### Step 4B: 编码潜力评估 (多工具投票)
 
 **核心问题**：筛选出来的新转录本，哪些真的是非编码的（lncRNA），哪些实际上是蛋白编码基因？
 
-**为什么用 5 个工具投票**：
+**为什么用多工具投票**：
 - 没有单一工具能 100% 准确区分编码和非编码 RNA
 - 不同工具基于不同特征（ORF、k-mer、二级结构），有互补性
 - 多数一致（majority voting）比任何单一工具更可靠
 - 这是 lncRNA 研究领域的标准做法
 
-#### 5 个工具各做什么
+> 当前默认启用 4 个工具（CPAT/CPC2/FEELnc/PLEK），LncFinder 因上游 R 包源码 bug 暂时禁用。架构上仍是 5 工具设计，恢复 LncFinder 只需 `--skip_lncfinder false`。
 
-| 工具 | 版本 | 方法 | 判定依据 |
-|------|------|------|---------|
-| **CPAT** | 3.0.5 | 逻辑回归 | ORF 长度 + Fickett score（密码子使用偏好）+ hexamer 频率 |
-| **CPC2** | 1.0.1 | SVM | ORF 质量 + 蛋白序列同源性 + Fickett score |
-| **FEELnc** | 0.2.1 | 随机森林 | 多维序列特征（k-mer、GC 含量、ORF、剪接信号等） |
-| **LncFinder** | 1.1.5 | SVM | k-mer 频率 + 二级结构能量 |
-| **PLEK** | 1.2 | SVM | k-mer 使用模式（无需训练数据，物种无关） |
+#### 4 个工具各做什么（LncFinder 已默认禁用）
+
+| 工具 | 版本 | 方法 | 判定依据 | 默认启用 |
+|------|------|------|---------|--------|
+| **CPAT** | 3.0.5 | 逻辑回归 | ORF 长度 + Fickett score（密码子使用偏好）+ hexamer 频率 | ✅ |
+| **CPC2** | 1.0.1 | SVM | ORF 质量 + 蛋白序列同源性 + Fickett score | ✅ |
+| **FEELnc** | 0.2.1 | 随机森林 | 多维序列特征（k-mer、GC 含量、ORF、剪接信号等） | ✅ |
+| **PLEK** | 1.2 | SVM | k-mer 使用模式（无需训练数据，物种无关） | ✅ |
+| **LncFinder** | 1.1.5 | SVM | k-mer 频率 + 二级结构能量 | ❌ 上游 R 包源码 bug，详见 [docs/RESOURCES.md](RESOURCES.md#lncfinder-状态) |
 
 **每个工具的判定逻辑**：
-- CPAT：ORF 概率 < 0.5 → 非编码（分数越低越可能是 lncRNA）
+- CPAT：ORF 概率 < cutoff → 非编码。cutoff 来自物种 `<Species>_cutoff.txt`（如 human=0.364），未提供时回退到 0.5。
 - CPC2：分类标签 = "noncoding" → 非编码
 - FEELnc：分类标签 = "noncoding" → 非编码
-- LncFinder：分类标签 = "noncoding" → 非编码
 - PLEK：分类标签包含 "Non" → 非编码
+- LncFinder（如启用）：分类标签 = "noncoding" → 非编码
 
 #### 投票决策
 
 ```python
 noncoding_votes = sum(每个工具是否判定为 noncoding)
-pass_voting = (noncoding_votes >= min_vote)  # 默认 min_vote = 3
+pass_voting = (noncoding_votes >= min_vote)  # 默认 min_vote = 2（4 工具时占 50%）
 ```
 
-即：**5 个工具中至少 3 个认为是非编码的，才通过投票。**
+即：**4 个工具中至少 2 个认为是非编码的，才通过投票。** 如重新启用 LncFinder，可同时设 `--min_vote 3` 恢复严格度。
 
 #### Pfam 排除（可选但推荐）
 
@@ -398,7 +400,7 @@ featureCounts -a confirmed_lncrna.gtf -o gene_counts.txt -T {CPUs} *.bam
 
 | 参数 | 测试值 | 真实数据建议值 | 说明 |
 |------|--------|--------------|------|
-| `min_vote` | 1-2 | **3** | 测试数据太少，放宽；正式分析保持严格 |
+| `min_vote` | 1 | **2** | 默认 2（4 工具，LncFinder 禁用）；启用 LncFinder 时建议 3 |
 | `min_transcript_length` | 100 | **200** | 200 nt 是 lncRNA 的定义标准 |
 | `min_exon_count` | 1 | **2** | 单外显子假阳性高 |
 | `deseq2_fdr` | 0.1 | **0.05** | 测试数据少需要宽松；正式分析用标准阈值 |
